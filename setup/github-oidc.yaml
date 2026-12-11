@@ -1,0 +1,63 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  One-time setup so GitHub Actions can push the backend image to ECR without stored AWS keys.
+  Creates a GitHub OIDC identity provider and a role that only the main branch of one repo can assume.
+
+Parameters:
+  GitHubOrg:
+    Type: String
+    Description: GitHub username or organisation that owns the repo
+  GitHubRepo:
+    Type: String
+    Description: Repository name
+  EcrRepository:
+    Type: String
+    Default: three-tier-backend
+    Description: ECR repository the workflow pushes to (must match ECR_REPOSITORY in deploy.yml)
+
+Resources:
+  GitHubProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  PushRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: three-tier-github-actions
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !Ref GitHubProvider
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                # Only pushes to main of this one repo may assume the role
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/main
+      Policies:
+        - PolicyName: ecr-push-one-repo
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - ecr:CreateRepository
+                  - ecr:DescribeRepositories
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                Resource: !Sub arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${EcrRepository}
+
+Outputs:
+  RoleArn:
+    Description: Save this as the GitHub repo secret AWS_ROLE_ARN
+    Value: !GetAtt PushRole.Arn
