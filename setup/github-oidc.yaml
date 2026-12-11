@@ -36,7 +36,9 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                # Only pushes to main of this one repo may assume the role
+              # Only pushes to main of this one repo may assume the role.
+              # Case-insensitive because GitHub can report the repo name in a different case than shown.
+              StringEqualsIgnoreCase:
                 token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/main
       Policies:
         - PolicyName: ecr-push-one-repo
