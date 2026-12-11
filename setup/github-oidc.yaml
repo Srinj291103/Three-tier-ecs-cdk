@@ -36,10 +36,13 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-              # Only pushes to main of this one repo may assume the role.
-              # Case-insensitive because GitHub can report the repo name in a different case than shown.
-              StringEqualsIgnoreCase:
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/main
+              # Only pushes to main of this one repo may assume the role. GitHub's sub claim is either
+              # repo:OWNER/REPO:... or, with immutable IDs, repo:OWNER@<id>/REPO@<id>:... so both forms are listed.
+              # '@' cannot appear in a GitHub name, so another account cannot match the wildcard forms.
+              StringLike:
+                token.actions.githubusercontent.com:sub:
+                  - !Sub repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/main
+                  - !Sub repo:${GitHubOrg}@*/${GitHubRepo}@*:ref:refs/heads/main
       Policies:
         - PolicyName: ecr-push-one-repo
           PolicyDocument:
@@ -53,6 +56,8 @@ Resources:
                   - ecr:CreateRepository
                   - ecr:DescribeRepositories
                   - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage          # docker push checks the manifest before finishing
+                  - ecr:GetDownloadUrlForLayer
                   - ecr:InitiateLayerUpload
                   - ecr:UploadLayerPart
                   - ecr:CompleteLayerUpload
